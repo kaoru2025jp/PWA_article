@@ -2,48 +2,62 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PWA Article Contract</title>
-
 <style>
-body {
-  font-family: sans-serif;
-  padding: 20px;
-}
-input, button {
-  margin: 5px 0;
-}
-#article {
-  white-space: pre-wrap;
-  border: 1px solid #ccc;
-  padding: 10px;
-  margin-top: 10px;
-  min-height: 120px;
-}
-canvas {
-  border: 1px solid #000;
-  margin-top: 10px;
-  touch-action: none;
-}
-.disabled {
-  opacity: 0.4;
-  pointer-events: none;
-}
+    * { box-sizing: border-box; }
+
+  body {
+    font-family: sans-serif;
+    padding: 16px;
+    margin: 0;
+    line-height: 1.6;
+  }
+
+  h2 { margin-top: 0; }
+
+  .search {
+    display: flex;
+    gap: 8px;
+    width: 100%;
+  }
+
+  input {
+    flex: 1;
+    min-width: 0; /* これがないとスマホではみ出します */
+    padding: 10px;
+    font-size: 16px; /* 16px未満だとiPhoneでズームします */
+  }
+
+  button {
+    padding: 10px 16px;
+    font-size: 16px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  #article {
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    border: 1px solid #ccc;
+    padding: 12px;
+    margin-top: 12px;
+    min-height: 120px;
+    width: 100%;
+  }
 </style>
 </head>
-
 <body>
 
 <h2>条文検索</h2>
 
-<input type="text" id="num" placeholder="1〜7 または 1234567">
-<button onclick="fetchArticle()">取得</button>
+<div class="search">
+  <input type="text" id="num" placeholder="1〜7 または 1234567" inputmode="numeric">
+  <button onclick="fetchArticle()">取得</button>
+</div>
 
 <div id="article"></div>
-
-<h3>署名</h3>
-<canvas id="sign" width="400" height="150" class="disabled"></canvas>
-<br>
-<button onclick="clearSign()">署名クリア</button>
 
 <script>
 /* ===== 設定 ===== */
@@ -51,11 +65,11 @@ const GAS_URL = "https://script.google.com/macros/s/AKfycby-9HiFuzhUb3CO-lO0VyOK
 
 /* ===== 状態管理 ===== */
 const articles = {};
-const loaded = new Set();
 
 /* ===== 条文取得 ===== */
 function fetchArticle() {
   const input = document.getElementById("num").value.trim();
+  const articleEl = document.getElementById("article");
 
   if (input === "1234567") {
     loadAllArticles();
@@ -63,101 +77,57 @@ function fetchArticle() {
   }
 
   const n = Number(input);
-  if (n < 1 || n > 7) return;
+  if (n < 1 || n > 7) {
+    articleEl.innerText = "1〜7、または 1234567 を入力してください";
+    return;
+  }
+
+  articleEl.innerText = "読み込み中...";
 
   fetch(`${GAS_URL}?num=${n}`)
     .then(res => res.json())
     .then(data => {
       if (data.text) {
         articles[n] = data.text;
-        loaded.add(n);
-        document.getElementById("article").innerText = data.text;
+        articleEl.innerText = data.text;
+      } else {
+        articleEl.innerText = "取得できませんでした";
       }
+    })
+    .catch(() => {
+      articleEl.innerText = "通信エラーが発生しました";
     });
 }
 
 /* ===== 全条文読み込み ===== */
 function loadAllArticles() {
+  const articleEl = document.getElementById("article");
+  articleEl.innerText = "読み込み中...";
+
   let requests = [];
   for (let i = 1; i <= 7; i++) {
     requests.push(
       fetch(`${GAS_URL}?num=${i}`)
         .then(res => res.json())
-        .then(data => articles[i] = data.text)
+        .then(data => articles[i] = data.text || "")
     );
   }
 
-  Promise.all(requests).then(() => {
-    showContract();
-    enableSignature();
-  });
+  Promise.all(requests)
+    .then(showContract)
+    .catch(() => {
+      articleEl.innerText = "通信エラーが発生しました";
+    });
 }
 
 /* ===== 契約書表示 ===== */
 function showContract() {
   let text = "契約書\n\n";
   for (let i = 1; i <= 7; i++) {
-    text += articles[i] + "\n\n";
+    text += (articles[i] || "") + "\n\n";
   }
   document.getElementById("article").innerText = text;
 }
-
-/* ===== 署名ボード ===== */
-const canvas = document.getElementById("sign");
-const ctx = canvas.getContext("2d");
-ctx.lineWidth = 2;
-ctx.lineCap = "round";
-
-let drawing = false;
-
-function getPos(e) {
-  const rect = canvas.getBoundingClientRect();
-  if (e.touches) {
-    return {
-      x: e.touches[0].clientX - rect.left,
-      y: e.touches[0].clientY - rect.top
-    };
-  }
-  return { x: e.offsetX, y: e.offsetY };
-}
-
-function startDraw(e) {
-  if (canvas.classList.contains("disabled")) return;
-  drawing = true;
-  const pos = getPos(e);
-  ctx.beginPath();
-  ctx.moveTo(pos.x, pos.y);
-}
-
-function draw(e) {
-  if (!drawing) return;
-  e.preventDefault();
-  const pos = getPos(e);
-  ctx.lineTo(pos.x, pos.y);
-  ctx.stroke();
-}
-
-function endDraw() {
-  drawing = false;
-}
-
-canvas.addEventListener("mousedown", startDraw);
-canvas.addEventListener("mousemove", draw);
-canvas.addEventListener("mouseup", endDraw);
-
-canvas.addEventListener("touchstart", startDraw);
-canvas.addEventListener("touchmove", draw);
-canvas.addEventListener("touchend", endDraw);
-
-function clearSign() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-}
-
-/* ===== 署名有効化 ===== */
-function enableSignature() {
-  canvas.classList.remove("disabled");
-}
 </script>
-
 </body>
 </html>
